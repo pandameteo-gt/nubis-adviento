@@ -145,7 +145,7 @@ function pintarCasilla(n, t, { recien = false, forzar = false } = {}) {
     b.setAttribute('aria-disabled', 'true');
   } else if (estado === 'revelada') {
     const esHoy = n === diaDeHoy(t, CONFIG);
-    b.innerHTML = `<img class="casilla__sticker" src="${d.imagen.miniatura || d.imagen.webp}" alt="" loading="lazy" decoding="async" width="480" height="440">${esHoy ? '<span class="casilla__hoy-tag">Hoy</span>' : ''}`;
+    b.innerHTML = `<img class="casilla__sticker" src="${d.imagen.webp || d.imagen.miniatura}" alt="" loading="lazy" decoding="async" width="480" height="440">${esHoy ? '<span class="casilla__hoy-tag">Hoy</span>' : ''}`;
     b.setAttribute('aria-label', `Día ${n}: ${d.frase} Abrir sticker.`);
     b.removeAttribute('aria-disabled');
   } else {
