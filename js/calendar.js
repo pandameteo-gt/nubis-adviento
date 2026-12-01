@@ -15,6 +15,16 @@ import { crearLuces, abrirCasilla, limpiarCasilla, negar, lluviaDorada, reduceMo
 import { enlaceDia, enlaceWhatsApp, compartir, copiarEnlace, puedeCompartir, nombreDescarga, descargarConApp } from './share.js';
 
 const $ = (id) => document.getElementById(id);
+
+/** Escribe texto plano en `el`, mostrando en cursiva lo que va entre *asteriscos* (sin usar innerHTML). */
+function textoConCursiva(el, texto = '') {
+  el.textContent = '';
+  texto.split(/\*([^*\n]+)\*/).forEach((parte, i) => {
+    if (!parte) return;
+    if (i % 2) { const em = document.createElement('em'); em.textContent = parte; el.appendChild(em); }
+    else el.appendChild(document.createTextNode(parte));
+  });
+}
 const n2 = (n) => String(n).padStart(2, '0');
 
 /* ------------------------------------------------------------------ */
@@ -163,7 +173,7 @@ function pintarTodo(t) {
   $('cierre').hidden = !fin;
   if (fin && datos.cierre) {
     $('cierre-titulo').textContent = datos.cierre.titulo;
-    $('cierre-mensaje').textContent = datos.cierre.mensaje;
+    textoConCursiva($('cierre-mensaje'), datos.cierre.mensaje);
   }
 }
 
@@ -264,8 +274,8 @@ function rellenarModal(n, t) {
   img.title = 'Ver en alta resolución';
   $('modal-dia').textContent = `Día ${n} · ${fmtDiaMes.format(instanteDesbloqueo(n, CONFIG))}`;
   $('modal-frase').textContent = d.frase;
-  $('modal-reflexion').textContent = d.reflexion || '';
-  $('modal-actividad').textContent = d.actividad || '';
+  textoConCursiva($('modal-reflexion'), d.reflexion || '');
+  textoConCursiva($('modal-actividad'), d.actividad || '');
   $('modal-actividad').hidden = !d.actividad;
 
   const desc = $('btn-descargar');
