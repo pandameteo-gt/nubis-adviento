@@ -1,0 +1,36 @@
+# Despliegue en GitLab Pages del Calendario de Adviento de Nubis.
+#
+# MODO BÁSICO: el contenido completo (data/ y assets/stickers/) está en el repositorio.
+# MODO PUBLICACIÓN DIARIA: el proyecto es PRIVADO y el contenido completo está en la
+#   carpeta privado/ (misma estructura: privado/data/adviento.json,
+#   privado/assets/stickers/...). Pages se configura como visible para "Todos"
+#   (Settings → General → Visibility → Pages). Crea una programación en
+#   Build → Pipeline schedules con el patrón "1 0 * 11,12 *" y zona horaria
+#   America/Guatemala para publicar cada día a las 00:01.
+#
+# El modo se detecta solo: diario si existe privado/data/adviento.json.
+
+stages: [test, deploy]
+
+fechas:
+  stage: test
+  image: node:22-alpine
+  script:
+    - node --test
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+
+pages:
+  stage: deploy
+  image: python:3.12-slim
+  script:
+    - pip install --quiet tzdata
+    - python3 tools/build_site.py --modo auto --privado privado --salida public --url "$CI_PAGES_URL/"
+  artifacts:
+    paths:
+      - public
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"

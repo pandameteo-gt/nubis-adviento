@@ -1,0 +1,11 @@
+{
+  "name": "nubis-adviento",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Calendario de Adviento de Nubis 2026: 24 días de ciencia, valores y esperanza",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8000"
+  }
+}

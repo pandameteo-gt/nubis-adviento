@@ -1,0 +1,85 @@
+# Despliegue en GitHub Pages del Calendario de Adviento de Nubis.
+#
+# • MODO PUBLICACIÓN DIARIA (recomendado): si existe PRIVADO_SSH_KEY o PRIVADO_TOKEN,
+#   se descarga el repositorio privado con los stickers y se publican sólo los
+#   días ya disponibles en Guatemala. Se ejecuta cada noche a las 00:01 de
+#   Guatemala (06:01 UTC) y repite a las 00:20 por si GitHub retrasa la primera.
+# • MODO BÁSICO: sin el secreto, publica el contenido completo que esté en este
+#   repositorio (el desbloqueo es sólo visual).
+#
+# Configuración (Settings → Secrets and variables → Actions):
+#   Secreto  PRIVADO_SSH_KEY : clave privada de una "deploy key" de SOLO LECTURA
+#                              del repositorio privado (se crea por comando), o bien
+#   Secreto  PRIVADO_TOKEN   : token fine-grained con Contents: Read-only sobre ese repo.
+#   Variable REPO_PRIVADO  : usuario/nubis-adviento-privado (opcional; por defecto
+#                            <mismo-propietario>/nubis-adviento-privado).
+name: Publicar calendario
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "1 6 * 11,12 *"    # 00:01 en Guatemala (noviembre y diciembre)
+    - cron: "20 6 * 11,12 *"   # reintento 00:20 en Guatemala
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    env:
+      TIENE_PRIVADO: ${{ secrets.PRIVADO_SSH_KEY != '' || secrets.PRIVADO_TOKEN != '' }}
+    steps:
+      - name: Descargar código público
+        uses: actions/checkout@v4
+
+      - name: Descargar contenido privado (modo diario)
+        if: env.TIENE_PRIVADO == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.REPO_PRIVADO || format('{0}/nubis-adviento-privado', github.repository_owner) }}
+          ssh-key: ${{ secrets.PRIVADO_SSH_KEY }}
+          token: ${{ secrets.PRIVADO_TOKEN || github.token }}
+          path: privado
+
+      - name: Configurar Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Pruebas de fechas
+        run: node --test
+
+      - name: Construir sitio
+        run: |
+          MODO=basico
+          if [ "$TIENE_PRIVADO" = "true" ]; then MODO=diario; fi
+          python3 tools/build_site.py --modo "$MODO" --privado privado --salida dist --url "${{ steps.pages.outputs.base_url }}/"
+
+      - name: Subir artefacto
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  desplegar:
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - name: Desplegar en GitHub Pages
+        id: despliegue
+        uses: actions/deploy-pages@v4

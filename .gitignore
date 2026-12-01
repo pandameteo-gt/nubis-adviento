@@ -1,0 +1,20 @@
+# ------------------------------------------------------------------
+# MODO PUBLICACIÓN DIARIA (configuración predeterminada)
+# El contenido sorpresa NO se sube al repositorio público: vive en el
+# repositorio privado nubis-adviento-privado (ver README).
+# Para usar el MODO BÁSICO, borra estas tres líneas antes del primer commit.
+data/adviento.json
+assets/stickers/
+assets/videos/*.mp4
+# En GitLab (proyecto privado) el contenido va en privado/: borra esta línea.
+privado/
+# ------------------------------------------------------------------
+
+dist/
+public/
+tests/capturas/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+node_modules/

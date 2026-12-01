@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="es-GT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Calendario de Adviento de Nubis · 24 días de ciencia, valores y esperanza</title>
+  <meta name="description" content="Cada día de diciembre, Nubis te regala un sticker con una frase, una reflexión y una actividad para compartir en familia. 24 días de ciencia, valores y esperanza.">
+  <meta name="theme-color" content="#0b1a3a">
+  <meta name="color-scheme" content="dark">
+
+  <!-- Open Graph / redes sociales: imagen de la plantilla vacía, sin revelar stickers -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_GT">
+  <meta property="og:site_name" content="Nubis App">
+  <meta property="og:title" content="Calendario de Adviento de Nubis">
+  <meta property="og:description" content="24 días de ciencia, valores y esperanza. Descubre cada día un nuevo Nubis.">
+  <meta property="og:image" content="assets/img/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Calendario de Adviento de Nubis con sus 24 casillas cerradas">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" type="image/png" href="assets/icons/favicon.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" as="image" href="assets/img/cabecera-1000.webp" type="image/webp">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/animations.css">
+  <script type="module" src="js/calendar.js"></script>
+</head>
+<body>
+  <a class="saltar" href="#calendario">Saltar al calendario</a>
+
+  <div class="cielo" aria-hidden="true"></div>
+
+  <header class="cabecera">
+    <svg class="luces" viewBox="0 0 1200 70" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <path class="luces__cable" d="M0 10 Q 75 48 150 14 T 300 14 T 450 14 T 600 14 T 750 14 T 900 14 T 1050 14 T 1200 10" />
+      <g class="luces__focos"></g>
+    </svg>
+
+    <h1 class="sr-only">Calendario de Adviento de Nubis: 24 días de ciencia, valores y esperanza</h1>
+    <picture class="cabecera__imagen">
+      <source type="image/webp" srcset="assets/img/cabecera-1000.webp 1000w, assets/img/cabecera-2000.webp 2000w" sizes="(min-width: 1100px) 1060px, 100vw">
+      <img src="assets/img/cabecera-1000.jpg" width="1000" height="131" alt="" decoding="async">
+    </picture>
+
+    <p class="intro">
+      El Adviento es el tiempo de preparación para la Navidad. Durante estos 24 días,
+      Nubis te acompaña con una frase, una reflexión y una pequeña actividad de ciencia
+      o solidaridad para compartir en familia. <strong>Cada día, a las 00:00 de Guatemala, se abre una nueva casilla.</strong>
+    </p>
+  </header>
+
+  <main id="principal">
+    <section class="panel" aria-label="Estado del calendario">
+      <div class="panel__fila">
+        <p class="panel__fecha"><span class="panel__etiqueta">Hoy en Guatemala</span> <span id="fecha-actual">—</span></p>
+        <div class="panel__cuenta" id="bloque-cuenta">
+          <span class="panel__etiqueta" id="cuenta-etiqueta">Próximo Nubis en</span>
+          <div class="cuenta" role="timer" aria-labelledby="cuenta-etiqueta" id="cuenta">
+            <span class="cuenta__unidad" id="cuenta-dias-bloque" hidden><b id="cuenta-dias">0</b><small>días</small></span>
+            <span class="cuenta__unidad"><b id="cuenta-horas">00</b><small>horas</small></span>
+            <span class="cuenta__unidad"><b id="cuenta-minutos">00</b><small>min</small></span>
+            <span class="cuenta__unidad"><b id="cuenta-segundos">00</b><small>seg</small></span>
+          </div>
+        </div>
+      </div>
+      <div class="progreso">
+        <div class="progreso__barra" role="progressbar" aria-label="Stickers disponibles" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0" id="barra">
+          <span class="progreso__disponibles" id="barra-disponibles"></span>
+          <span class="progreso__descubiertos" id="barra-descubiertos"></span>
+        </div>
+        <p class="progreso__texto">
+          <span><b id="num-disponibles">0</b> de 24 disponibles</span>
+          <span class="progreso__punto" aria-hidden="true">·</span>
+          <span><b id="num-descubiertos">0</b> descubiertos por ti</span>
+        </p>
+      </div>
+    </section>
+
+    <section class="cierre" id="cierre" hidden aria-labelledby="cierre-titulo">
+      <div class="cierre__brillo" aria-hidden="true"></div>
+      <h2 id="cierre-titulo">¡Feliz Navidad!</h2>
+      <p id="cierre-mensaje"></p>
+    </section>
+
+    <section id="calendario" class="calendario" aria-labelledby="calendario-titulo" tabindex="-1">
+      <h2 id="calendario-titulo" class="sr-only">Casillas del 1 al 24 de diciembre</h2>
+      <ol class="cuadricula" id="cuadricula"></ol>
+      <noscript><p class="aviso">Para descubrir los stickers de Nubis necesitas activar JavaScript.</p></noscript>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <svg class="paisaje" viewBox="0 0 1440 220" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="g-volcan" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#1d3566"/><stop offset="1" stop-color="#0d1d40"/>
+        </linearGradient>
+        <linearGradient id="g-bosque" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#13402d"/><stop offset="1" stop-color="#08241a"/>
+        </linearGradient>
+      </defs>
+      <!-- Volcán de Agua, Acatenango y Fuego (silueta estilizada) -->
+      <path fill="url(#g-volcan)" d="M0 220 L0 170 Q160 150 260 110 L330 62 Q352 52 372 62 L470 118 Q560 150 640 140 L760 92 L835 50 L862 46 L900 66 L960 58 L1010 34 Q1022 28 1034 34 L1130 104 Q1260 160 1440 150 L1440 220 Z"/>
+      <g class="paisaje__fumarola">
+        <circle cx="1024" cy="22" r="7" fill="#c9d3e6" opacity=".22"/>
+        <circle cx="1036" cy="10" r="9" fill="#c9d3e6" opacity=".16"/>
+        <circle cx="1052" cy="0" r="10" fill="#c9d3e6" opacity=".1"/>
+      </g>
+      <path fill="url(#g-bosque)" d="M0 220 L0 190 L20 160 L34 185 L52 150 L70 186 L92 162 L112 190 L140 170 L160 192 L190 158 L214 192 L250 176 L270 194 L300 165 L324 196 L370 182 L400 198 L1040 198 L1070 170 L1094 196 L1120 160 L1146 194 L1180 172 L1206 196 L1236 152 L1262 192 L1290 168 L1316 194 L1350 160 L1376 194 L1406 172 L1440 190 L1440 220 Z"/>
+    </svg>
+    <div class="pie__contenido">
+      <ul class="pie__iconos" aria-hidden="true">
+        <li title="Nubes"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/></svg></li>
+        <li title="Lluvia"><svg viewBox="0 0 24 24"><path d="M12 3s-6 6.6-6 10.5a6 6 0 0 0 12 0C18 9.6 12 3 12 3z"/></svg></li>
+        <li title="Sol"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke-width="2" stroke-linecap="round"/></svg></li>
+        <li title="Termómetro"><svg viewBox="0 0 24 24"><path d="M10 4a2 2 0 0 1 4 0v9.3a4 4 0 1 1-4 0z"/></svg></li>
+        <li title="Sismógrafo"><svg viewBox="0 0 24 24"><path d="M1 12h5l2-6 3 12 3-9 2 3h7" fill="none" stroke-width="2" stroke-linejoin="round"/></svg></li>
+        <li title="Estrella"><svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.9L22 9.3l-5.8 4.6 2 7.1L12 17l-6.2 4 2-7.1L2 9.3l7.4-.4z"/></svg></li>
+      </ul>
+      <p>Hecho en Guatemala con ciencia, valores y esperanza · <strong>Nubis App</strong></p>
+      <p class="pie__nota">Sin publicidad, sin registro y sin rastreadores. Tu progreso se guarda solo en este dispositivo.</p>
+    </div>
+  </footer>
+
+  <!-- Ventana modal del sticker -->
+  <dialog class="modal" id="modal" aria-labelledby="modal-frase" aria-describedby="modal-reflexion">
+    <div class="modal__caja">
+      <button type="button" class="modal__cerrar" id="modal-cerrar" aria-label="Cerrar y volver al calendario">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="modal__media" id="modal-media">
+        <picture>
+          <source type="image/webp" id="modal-webp">
+          <img id="modal-img" alt="" width="538" height="493" decoding="async">
+        </picture>
+        <video id="modal-video" playsinline muted controls preload="none" hidden></video>
+      </div>
+      <div class="modal__texto">
+        <p class="modal__dia" id="modal-dia"></p>
+        <h2 class="modal__frase" id="modal-frase"></h2>
+        <p class="modal__reflexion" id="modal-reflexion"></p>
+        <p class="modal__actividad" id="modal-actividad"></p>
+
+        <div class="modal__video-controles" id="video-controles" hidden>
+          <button type="button" class="boton boton--suave" id="btn-video">Ver animación</button>
+          <button type="button" class="boton boton--suave" id="btn-audio" aria-pressed="false" hidden>Activar sonido</button>
+        </div>
+
+        <div class="modal__acciones">
+          <a class="boton boton--oro" id="btn-descargar" download>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>Descargar PNG
+          </a>
+          <button type="button" class="boton" id="btn-compartir" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/></svg>Compartir
+          </button>
+          <a class="boton boton--whatsapp" id="btn-whatsapp" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3z"/></svg>WhatsApp
+          </a>
+          <button type="button" class="boton" id="btn-copiar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>Copiar enlace
+          </button>
+        </div>
+
+        <nav class="modal__nav" aria-label="Navegar entre días">
+          <button type="button" class="boton boton--suave" id="btn-anterior">← Día anterior</button>
+          <button type="button" class="boton boton--suave" id="btn-siguiente">Día siguiente →</button>
+        </nav>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="aviso-flotante" id="aviso" role="status" aria-live="polite"></div>
+  <canvas class="particulas" id="particulas" aria-hidden="true"></canvas>
+  <div class="dev-banner" id="dev-banner" hidden></div>
+</body>
+</html>
