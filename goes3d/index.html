@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GOES-19 en 3D · Topes de nube · INSIVUMEH</title>
+<!--
+  Vista 3D de topes de nube GOES-19 · Nubis App / Meteorología INSIVUMEH
+  Publicada en: https://insivumeh.gob.gt/meteorologia/nubis_app/HTML/goes_3d.html
+  Página APARTE: no modifica el visor GOES (/meteorologia/GOES/); solo LEE sus imágenes (webp/png) y su JSON.
+
+  Tres capas:
+    1. Nubes bajas  -> Visible (brillante en visible pero cálida en IR = nube baja), plano a ~2 km.
+    2. Topes        -> Infrarrojo (banda 13). Temperatura de brillo -> altura:  h = (Tsup - T) / 6.5 K/km (máx. 18 km).
+    3. Capa alta    -> Vapor de agua. Con una imagen: plano a ~8 km. Con bandas 10/9/8: tres planos (~4.5 / 6.5 / 9.5 km).
+
+  Cómo darle datos (parámetros en la dirección):
+    ?json=URL      JSON del visor. Se buscan dentro todas las rutas .webp/.png y se reconocen por nombre
+                   (C13/ir/infrarrojo, C08/C09/C10/vapor, C02/visible) y por fecha/hora en el nombre (para animar).
+                   Si el JSON trae bbox/extent [lonmin, latmin, lonmax, latmax] y paleta/calibración, también se usan.
+    ?ir=URL&wv=URL&vis=URL&wv8=URL&wv9=URL&wv10=URL   imágenes sueltas.
+    ?bbox=-93.5,12.5,-87,18.5   ?recorte=x0,y0,x1,y1 (fracciones 0-1)   ?limites=URL.geojson   ?demo=1
+  Sin parámetros usa las copias WebP de Nubis App (guate_infrarrojo / guate_vapor / guate_visible).
+
+  Formato de JSON propio (opcional, el más exacto):
+    { "bbox":[-93.5,12.5,-87,18.5],
+      "calib": { "ir": {"modo":"gris","tmin":183,"tmax":313} },          // gris: blanco = frío
+      "frames": [ {"t":"2026-12-03 06:00 UTC","ir":"C13_0600.webp","vis":"C02_0600.webp","wv8":"C08_0600.webp"} ] }
+    "modo":"paleta" con "paleta":[[190,"#ff00ff"],[205,"#ff0000"],...,[310,"#000000"]] invierte una paleta de color.
+
+  three.js: lib/three/three.module.min.js (lo sube publicar_html.py); si no está, usa jsdelivr.
+-->
+<style>
+  :root{--head:#003553;--blue:#00416A;--ink:#e8f0f6;--muted:#9fb3c3;--panel:rgba(10,22,34,.86);--line:rgba(255,255,255,.14);--acc:#3fb6ff}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#050b12;color:var(--ink);font-family:'Nunito Sans','Segoe UI',Arial,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+  #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+  header{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:linear-gradient(rgba(0,53,83,.95),rgba(0,53,83,.55) 70%,transparent);display:flex;gap:10px;align-items:center;pointer-events:none}
+  header img{width:36px;height:36px;border-radius:18px;background:#fff;padding:2px;flex:none}
+  header h1{margin:0;font-size:clamp(15px,4.2vw,19px);font-weight:800;line-height:1.15}
+  header p{margin:1px 0 0;font-size:12px;color:#c5d9e5}
+  #estado{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 58px);font-size:12px;color:#ffd78a;pointer-events:none;text-shadow:0 1px 2px #000}
+  #info{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 78px);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12.5px;display:none}
+  #leyenda{position:fixed;right:10px;top:calc(env(safe-area-inset-top) + 64px);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;font-size:11px;display:flex;gap:6px}
+  #leyenda canvas{width:12px;height:150px;border-radius:3px}
+  #leyenda .t{display:flex;flex-direction:column;justify-content:space-between;height:150px}
+  #panel{position:fixed;left:0;right:0;bottom:0;background:var(--panel);backdrop-filter:blur(6px);border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:6px 12px calc(env(safe-area-inset-bottom) + 10px);max-height:62vh;overflow:auto;transition:transform .25s}
+  #panel.cerrado{transform:translateY(calc(100% - 54px))}
+  @media (min-width:900px){#panel{left:auto;right:12px;bottom:12px;width:360px;border-radius:16px;border:1px solid var(--line);max-height:calc(100vh - 110px)} #panel.cerrado{transform:none} #leyenda{right:384px}}
+  .asa{display:flex;align-items:center;gap:8px;min-height:42px}
+  .asa button{flex:none}
+  .fila{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+  button,select,input{font:inherit}
+  .chip{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer;min-height:36px}
+  .chip[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#04121d}
+  .capa{display:grid;grid-template-columns:auto 1fr 90px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+  .capa small{display:block;color:var(--muted);font-size:11px}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+  label.d{display:grid;grid-template-columns:120px 1fr 48px;gap:8px;align-items:center;font-size:12.5px;margin:6px 0}
+  label.d output{text-align:right;color:var(--muted)}
+  details{border-top:1px solid var(--line);padding:6px 0}
+  summary{font-weight:800;font-size:13.5px;cursor:pointer;min-height:32px;display:flex;align-items:center}
+  input[type=text],select{width:100%;background:#0b1a28;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
+  .nota{font-size:11.5px;color:var(--muted);line-height:1.45}
+  #tiempo{display:none;align-items:center;gap:8px;margin:4px 0}
+  #tiempo span{font-size:12px;min-width:120px}
+  .archivos label{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;margin:4px 0;align-items:center}
+  .archivos input{max-width:60%;font-size:11px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header>
+  <img src="logo-insivumeh.png" alt="" onerror="this.remove()">
+  <div><h1>GOES-19 en 3D · Topes de nube</h1><p id="sub">Visible · Infrarrojo · Vapor de agua</p></div>
+</header>
+<div id="estado">Cargando…</div>
+<div id="info"></div>
+<div id="leyenda"><canvas id="barra" width="12" height="150"></canvas><div class="t"><span>18 km</span><span>12</span><span>6</span><span>0</span></div></div>
+
+<div id="panel" class="cerrado">
+  <div class="asa"><button class="chip" id="bPanel" aria-expanded="false">☰ Capas</button>
+    <button class="chip" data-vista="3d">3D</button><button class="chip" data-vista="arriba">Arriba</button><button class="chip" data-vista="lado">Lado</button>
+    <button class="chip" id="bGiro" aria-pressed="false">⟳</button></div>
+
+  <div id="tiempo"><button class="chip" id="bPlay">▶</button><input type="range" id="rT" min="0" max="0" value="0"><span id="lT"></span></div>
+
+  <div class="fila" id="modos">
+    <button class="chip" data-modo="3capas" aria-pressed="true">3 capas</button>
+    <button class="chip" data-modo="topes">Solo topes</button>
+    <button class="chip" data-modo="vapor3" id="mVapor3" hidden>Vapor 3 niveles</button>
+  </div>
+
+  <div id="capas"></div>
+
+  <label class="d">Color de topes<select id="sColor"><option value="altura">Altura (km)</option><option value="ir">Infrarrojo (gris)</option><option value="vis">Visible (de día)</option></select><span></span></label>
+  <label class="d">Exageración vertical<input type="range" id="rExag" min="1" max="40" step="1" value="12"><output id="oExag">×12</output></label>
+
+  <details><summary>Calibración y recorte</summary>
+    <label class="d">Lectura del IR<select id="sModo"><option value="auto">Automática</option><option value="gris">Gris (blanco = frío)</option><option value="grisn">Gris (negro = frío)</option></select><span></span></label>
+    <label class="d">T más fría (K)<input type="range" id="rTmin" min="170" max="230" value="183"><output></output></label>
+    <label class="d">T más cálida (K)<input type="range" id="rTmax" min="280" max="330" value="313"><output></output></label>
+    <label class="d">T superficie (K)<input type="range" id="rTsup" min="285" max="305" value="300"><output></output></label>
+    <label class="d">Recorte izq.<input type="range" id="rX0" min="0" max="0.4" step="0.005" value="0"><output></output></label>
+    <label class="d">Recorte der.<input type="range" id="rX1" min="0.6" max="1" step="0.005" value="1"><output></output></label>
+    <label class="d">Recorte arriba<input type="range" id="rY0" min="0" max="0.4" step="0.005" value="0"><output></output></label>
+    <label class="d">Recorte abajo<input type="range" id="rY1" min="0.6" max="1" step="0.005" value="1"><output></output></label>
+    <p class="nota">Usa el recorte para quitar títulos, logos o la barra de colores de la imagen. La altura es aproximada:
+      supone atmósfera tropical estándar (6.5 °C por km) y nube opaca; cirros delgados salen más bajos de lo real.</p>
+  </details>
+
+  <details><summary>Datos del visor (JSON / archivos)</summary>
+    <input type="text" id="tJson" placeholder="URL del JSON del visor GOES">
+    <div class="fila"><button class="chip" id="bJson">Cargar JSON</button><button class="chip" id="bDemo">Demo</button><button class="chip" id="bDef">Imágenes de Nubis</button></div>
+    <div class="archivos">
+      <label>Infrarrojo<input type="file" accept="image/*" data-tipo="ir"></label>
+      <label>Visible<input type="file" accept="image/*" data-tipo="vis"></label>
+      <label>Vapor (una)<input type="file" accept="image/*" data-tipo="wv"></label>
+      <label>Vapor banda 8<input type="file" accept="image/*" data-tipo="wv8"></label>
+      <label>Vapor banda 9<input type="file" accept="image/*" data-tipo="wv9"></label>
+      <label>Vapor banda 10<input type="file" accept="image/*" data-tipo="wv10"></label>
+    </div>
+    <p class="nota" id="fuentes"></p>
+  </details>
+  <p class="nota">Arrastra para girar · dos dedos para acercar y mover · toca una nube para ver su temperatura y altura.</p>
+</div>
+
+<script type="module">
+// ---------------------------------------------------------------- three.js
+let THREE;
+try { THREE = await import('./lib/three/three.module.min.js'); }
+catch { THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js'); }
+
+const $ = (s) => document.querySelector(s);
+const Q = new URLSearchParams(location.search);
+const MISMO = /(^|\.)insivumeh\.gob\.gt$/.test(location.hostname);
+const RAIZ = MISMO ? '' : 'https://insivumeh.gob.gt';
+const PROD = { ir: 'guate_infrarrojo', wv: 'guate_vapor', vis: 'guate_visible' };
+const defecto = (k) => [`${RAIZ}/meteorologia/webp/img/${PROD[k]}.webp`, `${RAIZ}/img/${PROD[k]}.png`];
+
+const ALT = { vis: 2, wv: 8, wv10: 4.5, wv9: 6.5, wv8: 9.5 };          // km de cada plano
+const NOMBRE = { vis: 'Nubes bajas (visible)', tops: 'Topes de nube (IR)', wv: 'Vapor de agua',
+  wv10: 'Vapor banda 10 (~600 hPa)', wv9: 'Vapor banda 9 (~450 hPa)', wv8: 'Vapor banda 8 (~350 hPa)', suelo: 'Imagen en el suelo' };
+
+const E = {
+  bbox: Q.get('bbox') ? Q.get('bbox').split(',').map(Number) : [-93.5, 12.5, -87.0, 18.5],
+  recorte: Q.get('recorte') ? Q.get('recorte').split(',').map(Number) : [0, 0, 1, 1],
+  frames: [], idx: 0, imgs: {}, datos: null,
+  exag: 12, tsup: 300, color: 'altura', modo: '3capas',
+  cal: { ir: { modo: 'auto', tmin: 183, tmax: 313 } },
+  capas: { vis: { on: true, op: 0.85 }, tops: { on: true, op: 1 }, wv: { on: true, op: 0.55 },
+           wv10: { on: true, op: 0.5 }, wv9: { on: true, op: 0.45 }, wv8: { on: true, op: 0.45 }, suelo: { on: true, op: 0.55 } }
+};
+const aviso = (t) => { $('#estado').textContent = t || ''; };
+
+// ---------------------------------------------------------------- escena
+const lienzo = $('#c');
+const ren = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+const escena = new THREE.Scene();
+escena.background = new THREE.Color(0x050b12);
+escena.fog = new THREE.Fog(0x050b12, 260, 520);
+const cam = new THREE.PerspectiveCamera(45, 1, 0.5, 2000);
+escena.add(new THREE.HemisphereLight(0xffffff, 0x223344, 1.5));
+const sol = new THREE.DirectionalLight(0xffffff, 2.2); sol.position.set(-60, 120, 80); escena.add(sol);
+const grupo = new THREE.Group(); escena.add(grupo);
+const SX = 100;                                    // ancho del dominio en unidades de escena
+let SZ = 80;
+
+function tamano() { const w = innerWidth, h = innerHeight; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+addEventListener('resize', tamano); tamano();
+
+// ---------------------------------------------------------------- cámara orbital (ratón y táctil)
+const orb = { th: -0.5, ph: 0.95, r: 150, tgt: new THREE.Vector3(0, 6, 0), giro: false };
+function camara() {
+  const s = Math.sin(orb.ph);
+  cam.position.set(orb.tgt.x + orb.r * s * Math.sin(orb.th), orb.tgt.y + orb.r * Math.cos(orb.ph), orb.tgt.z + orb.r * s * Math.cos(orb.th));
+  cam.lookAt(orb.tgt);
+}
+const ptr = new Map(); let ini = null, previo = null;
+function mover(dx, dz) {
+  const f = orb.r * 0.0016, c = Math.cos(orb.th), s = Math.sin(orb.th);
+  orb.tgt.x += (-dx * c - dz * s) * f; orb.tgt.z += (dx * s - dz * c) * f;
+  orb.tgt.x = Math.max(-SX, Math.min(SX, orb.tgt.x)); orb.tgt.z = Math.max(-SZ, Math.min(SZ, orb.tgt.z));
+}
+function gesto() {
+  const p = [...ptr.values()];
+  if (p.length === 1) return { x: p[0].x, y: p[0].y, d: 0 };
+  return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) };
+}
+lienzo.addEventListener('pointerdown', (e) => {
+  lienzo.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, sh: e.shiftKey });
+  previo = gesto(); if (ptr.size === 1) ini = { x: e.clientX, y: e.clientY, t: performance.now() }; else ini = null;
+  $('#panel').classList.add('cerrado'); $('#bPanel').setAttribute('aria-expanded', 'false');
+});
+lienzo.addEventListener('pointermove', (e) => {
+  if (!ptr.has(e.pointerId)) return;
+  const q = ptr.get(e.pointerId); q.x = e.clientX; q.y = e.clientY;
+  const g = gesto(), dx = g.x - previo.x, dy = g.y - previo.y;
+  if (ptr.size >= 2) { if (previo.d > 0 && g.d > 0) orb.r = Math.max(25, Math.min(500, orb.r * previo.d / g.d)); mover(dx, dy); }
+  else if (q.b === 2 || q.sh) mover(dx, dy);
+  else { orb.th -= dx * 0.006; orb.ph = Math.max(0.03, Math.min(1.52, orb.ph - dy * 0.006)); }
+  previo = g;
+});
+const soltar = (e) => {
+  ptr.delete(e.pointerId); previo = ptr.size ? gesto() : null;
+  if (ini && e.type === 'pointerup' && Math.hypot(e.clientX - ini.x, e.clientY - ini.y) < 6 && performance.now() - ini.t < 400) tocar(e.clientX, e.clientY);
+  ini = null;
+};
+lienzo.addEventListener('pointerup', soltar); lienzo.addEventListener('pointercancel', soltar);
+lienzo.addEventListener('contextmenu', (e) => e.preventDefault());
+lienzo.addEventListener('wheel', (e) => { e.preventDefault(); orb.r = Math.max(25, Math.min(500, orb.r * (1 + e.deltaY * 0.001))); }, { passive: false });
+const VISTAS = { '3d': [-0.5, 0.95, 150], arriba: [0, 0.03, 130], lado: [0, 1.45, 140] };
+document.querySelectorAll('[data-vista]').forEach((b) => b.onclick = () => {
+  const [th, ph, r] = VISTAS[b.dataset.vista]; Object.assign(orb, { th, ph, r }); orb.tgt.set(0, 6, 0);
+});
+$('#bGiro').onclick = () => { orb.giro = !orb.giro; $('#bGiro').setAttribute('aria-pressed', orb.giro); };
+
+// ---------------------------------------------------------------- colores
+const PAL_ALT = [[0, '#2c333c'], [2, '#7d8792'], [4, '#c9d1d9'], [7, '#f4f7fa'], [9.5, '#8fdcff'], [12, '#3b82f6'],
+  [14, '#ffd23f'], [15.5, '#ff7a1a'], [17, '#e11d48'], [18, '#ff5cf0']];
+const colAlt = (() => {
+  const lut = [];
+  for (let i = 0; i <= 180; i++) {
+    const h = i / 10; let k = 0; while (k < PAL_ALT.length - 2 && h > PAL_ALT[k + 1][0]) k++;
+    const [h0, c0] = PAL_ALT[k], [h1, c1] = PAL_ALT[k + 1];
+    lut.push(new THREE.Color(c0).lerp(new THREE.Color(c1), Math.max(0, Math.min(1, (h - h0) / (h1 - h0)))));
+  }
+  return (h) => lut[Math.max(0, Math.min(180, Math.round(h * 10)))];
+})();
+(function barra() {
+  const g = $('#barra').getContext('2d');
+  for (let y = 0; y < 150; y++) { const c = colAlt(18 * (1 - y / 149)).clone().convertLinearToSRGB(); g.fillStyle = '#' + c.getHexString(); g.fillRect(0, y, 12, 1); }
+})();
+
+// ---------------------------------------------------------------- lectura de píxeles
+function tono(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (!d) return 0;
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+const saturado = (r, g, b) => { const mx = Math.max(r, g, b); return mx > 60 && (mx - Math.min(r, g, b)) / mx > 0.35; };
+const lum = (r, g, b) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+// Paleta propia del JSON: [[T, '#hex'], ...] -> tabla rgb(5 bits) -> T
+function lutPaleta(paleta) {
+  const m = [];
+  for (let i = 0; i < paleta.length - 1; i++) {
+    const [t0, c0] = paleta[i], [t1, c1] = paleta[i + 1], a = new THREE.Color(c0), b = new THREE.Color(c1);
+    for (let k = 0; k < 12; k++) { const f = k / 12, c = a.clone().lerp(b, f).convertLinearToSRGB(); m.push([c.r * 255, c.g * 255, c.b * 255, t0 + (t1 - t0) * f]); }
+  }
+  const cache = new Float32Array(32768).fill(NaN);
+  return (r, g, b) => {
+    const k = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+    if (Number.isNaN(cache[k])) { let best = 1e9, t = 300; for (const q of m) { const d = (q[0] - r) ** 2 + (q[1] - g) ** 2 + (q[2] - b) ** 2; if (d < best) { best = d; t = q[3]; } } cache[k] = t; }
+    return cache[k];
+  };
+}
+
+// Temperatura de brillo aproximada (K) desde un píxel de la imagen IR
+function lectorIR(datos) {
+  const c = E.cal.ir;
+  if (c.modo === 'paleta' && c.paleta) return lutPaleta(c.paleta);
+  const { tmin, tmax } = c;
+  if (c.modo === 'grisn') return (r, g, b) => tmin + lum(r, g, b) * (tmax - tmin);
+  if (c.modo === 'gris') return (r, g, b) => tmax - lum(r, g, b) * (tmax - tmin);
+  // Automático: si casi no hay colores es gris puro; si hay realce de color,
+  // los grises cubren lo cálido (> ~240 K) y los colores lo frío según el tono.
+  let n = 0, s = 0; for (let i = 0; i < datos.length; i += 16) { n++; if (saturado(datos[i], datos[i + 1], datos[i + 2])) s++; }
+  if (s / n < 0.004) return (r, g, b) => tmax - lum(r, g, b) * (tmax - tmin);
+  return (r, g, b) => {
+    if (!saturado(r, g, b)) return tmax - lum(r, g, b) * (tmax - 240);
+    const h = tono(r, g, b);
+    if (h <= 240) return 205 + (h / 240) * 33;          // rojo 205 K … amarillo … verde … azul 238 K
+    if (h <= 260) return 238;
+    return 205 - ((360 - h) / 100) * 15;                  // magenta / violeta: lo más frío
+  };
+}
+
+function pixeles(im, ancho) {
+  const [x0, y0, x1, y1] = E.recorte, W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
+  const sw = (x1 - x0) * W, sh = (y1 - y0) * H, w = Math.max(8, Math.min(ancho, Math.round(sw))), h = Math.max(8, Math.round(w * sh / sw));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, x0 * W, y0 * H, sw, sh, 0, 0, w, h);
+  return { w, h, d: g.getImageData(0, 0, w, h).data, cv };
+}
+function suavizar(a, w, h) {
+  const b = new Float32Array(a.length);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    let s = 0, n = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const x = i + di, y = j + dj; if (x >= 0 && y >= 0 && x < w && y < h) { s += a[y * w + x]; n++; } }
+    b[j * w + i] = s / n;
+  }
+  return b;
+}
+const suave = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---------------------------------------------------------------- procesar imágenes -> datos
+function procesar() {
+  const I = E.imgs, out = { tipos: Object.keys(I) };
+  const ref = I.ir || I.wv || I.wv8 || I.vis;
+  if (!ref) throw new Error('sin imágenes');
+  if (I.ir) {
+    const p = pixeles(I.ir, 320), leer = lectorIR(p.d), n = p.w * p.h, T = new Float32Array(n);
+    for (let k = 0; k < n; k++) T[k] = leer(p.d[k * 4], p.d[k * 4 + 1], p.d[k * 4 + 2]);
+    const Ts = suavizar(T, p.w, p.h), Hk = new Float32Array(n);
+    for (let k = 0; k < n; k++) Hk[k] = Math.max(0, Math.min(18, (E.tsup - Ts[k]) / 6.5));
+    out.ir = { w: p.w, h: p.h, T: Ts, H: Hk };
+    out.aspecto = p.h / p.w;
+  } else { const p = pixeles(ref, 64); out.aspecto = p.h / p.w; }
+
+  const textura = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const altIR = (u, v) => { if (!out.ir) return 0; const { w, h, H } = out.ir; return H[Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))]; };
+
+  // Nubes bajas: brillantes en visible pero cálidas en IR (< 3.5 km)
+  if (I.vis) {
+    const p = pixeles(I.vis, 640), g = p.cv.getContext('2d'), im = g.createImageData(p.w, p.h);
+    for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) {
+      const k = (j * p.w + i) * 4, L = lum(p.d[k], p.d[k + 1], p.d[k + 2]);
+      const bajo = out.ir ? 1 - suave(altIR(i / p.w, j / p.h), 2.5, 4) : 1;
+      im.data[k] = im.data[k + 1] = im.data[k + 2] = 150 + 105 * L; im.data[k + 3] = 255 * suave(L, 0.3, 0.7) * bajo;
+    }
+    const cv2 = document.createElement('canvas'); cv2.width = p.w; cv2.height = p.h; cv2.getContext('2d').putImageData(im, 0, 0);
+    out.vis = textura(cv2); out.visCrudo = textura(p.cv);
+  }
+  // Vapor: claro/frío = húmedo (opaco), oscuro/cálido o pardo = seco (transparente)
+  for (const k of ['wv', 'wv8', 'wv9', 'wv10']) {
+    if (!I[k]) continue;
+    const p = pixeles(I[k], 640), im = new ImageData(p.w, p.h);
+    for (let q = 0; q < p.w * p.h * 4; q += 4) {
+      const r = p.d[q], g = p.d[q + 1], b = p.d[q + 2];
+      let m = suave(lum(r, g, b), 0.3, 0.85); const h = tono(r, g, b);
+      if (saturado(r, g, b) && h > 15 && h < 60) m *= 0.25;      // naranja / pardo = aire seco
+      im.data[q] = 120 + 110 * m; im.data[q + 1] = 170 + 75 * m; im.data[q + 2] = 255; im.data[q + 3] = 235 * m;
+    }
+    const cv2 = document.createElement('canvas'); cv2.width = p.w; cv2.height = p.h; cv2.getContext('2d').putImageData(im, 0, 0);
+    out[k] = textura(cv2);
+  }
+  out.suelo = textura(pixeles(I.ir || I.vis || ref, 1024).cv);
+  E.datos = out;
+}
+
+// ---------------------------------------------------------------- construir objetos
+function limpiar() {
+  for (const o of [...grupo.children]) { grupo.remove(o); o.traverse((x) => { x.geometry?.dispose(); if (x.material) [].concat(x.material).forEach((m) => m.dispose()); }); }
+}
+let mallaTopes = null;
+function construir() {
+  limpiar(); const D = E.datos; if (!D) return;
+  SZ = SX * D.aspecto;
+  const kmUnidad = anchoKm() / SX, esc = E.exag / kmUnidad;   // unidades de escena por km de altura
+  const C = E.capas, vapor3 = E.modo === 'vapor3';
+
+  // suelo
+  const piso = new THREE.Mesh(new THREE.PlaneGeometry(SX, SZ), new THREE.MeshBasicMaterial({ color: 0x0b1622 }));
+  piso.rotation.x = -Math.PI / 2; grupo.add(piso);
+  if (C.suelo.on && D.suelo) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(SX, SZ), new THREE.MeshBasicMaterial({ map: D.suelo, transparent: true, opacity: C.suelo.op, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.02; grupo.add(m);
+  }
+  reticula(esc);
+  if (Q.get('limites') && limites) grupo.add(lineasLimites());
+
+  // topes IR (superficie desplazada)
+  mallaTopes = null;
+  if (D.ir && C.tops.on && E.modo !== 'vapor3') {
+    const { w, h, T, H } = D.ir, n = w * h;
+    const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 4);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const k = j * w + i, u = i / (w - 1), v = j / (h - 1);
+      pos[k * 3] = (u - 0.5) * SX; pos[k * 3 + 1] = H[k] * esc; pos[k * 3 + 2] = (v - 0.5) * SZ;
+      uv[k * 2] = u; uv[k * 2 + 1] = 1 - v;
+      let c;
+      if (E.color === 'altura') c = colAlt(H[k]);
+      else if (E.color === 'ir') { const g = Math.max(0.08, Math.min(1, (300 - T[k]) / 110)); c = { r: g, g: g, b: g }; }
+      else c = { r: 1, g: 1, b: 1 };
+      col[k * 4] = c.r; col[k * 4 + 1] = c.g; col[k * 4 + 2] = c.b; col[k * 4 + 3] = suave(H[k], 2.2, 3.2);
+    }
+    const idx = [];
+    for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) { const a = j * w + i, b = a + 1, c = a + w, d = c + 1; idx.push(a, c, b, b, c, d); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, map: E.color === 'vis' ? D.visCrudo || null : null });
+    mallaTopes = new THREE.Mesh(g, mat); grupo.add(mallaTopes);
+  }
+
+  // planos translúcidos
+  const plano = (tex, km, op, orden) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(SX, SZ), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.y = km * esc; m.renderOrder = orden; grupo.add(m);
+  };
+  if (D.vis && C.vis.on && E.modo === '3capas') plano(D.vis, ALT.vis, C.vis.op, 1);
+  if (E.modo === '3capas' && C.wv.on) { const t = D.wv || D.wv8 || D.wv9 || D.wv10; if (t) plano(t, ALT.wv, C.wv.op, 5); }
+  if (vapor3) ['wv10', 'wv9', 'wv8'].forEach((k, i) => { if (D[k] && C[k].on) plano(D[k], ALT[k], C[k].op, 2 + i); });
+}
+
+function anchoKm() { const [a, b, c, d] = E.bbox; return (c - a) * 111.32 * Math.cos(((b + d) / 2) * Math.PI / 180); }
+
+function etiqueta(txt, x, y, z, tam = 3) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d');
+  g.font = '700 34px Segoe UI, Arial'; g.fillStyle = '#cfe3f1'; g.textBaseline = 'middle'; g.fillText(txt, 6, 32);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(tam * 4, tam, 1); s.position.set(x, y, z); s.center.set(0, 0.5); grupo.add(s);
+}
+function reticula(esc) {
+  const [lo0, la0, lo1, la1] = E.bbox, p = [];
+  const X = (lo) => ((lo - lo0) / (lo1 - lo0) - 0.5) * SX, Z = (la) => (0.5 - (la - la0) / (la1 - la0)) * SZ;
+  for (let lo = Math.ceil(lo0); lo <= lo1; lo++) { p.push(X(lo), 0.05, -SZ / 2, X(lo), 0.05, SZ / 2); etiqueta(`${-lo}°O`, X(lo) - 1.5, 0.3, SZ / 2 + 3, 2.4); }
+  for (let la = Math.ceil(la0); la <= la1; la++) { p.push(-SX / 2, 0.05, Z(la), SX / 2, 0.05, Z(la)); etiqueta(`${la}°N`, SX / 2 + 1.5, 0.3, Z(la), 2.4); }
+  // regla vertical de alturas en la esquina
+  const x0 = -SX / 2, z0 = -SZ / 2;
+  p.push(x0, 0, z0, x0, 18 * esc, z0);
+  for (const km of [0, 3, 6, 9, 12, 15, 18]) { p.push(x0, km * esc, z0, x0 + 2, km * esc, z0); etiqueta(`${km} km`, x0 + 2.5, km * esc, z0, 2.4); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  grupo.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x5f7a90, transparent: true, opacity: 0.55 })));
+}
+let limites = null;
+function lineasLimites() {
+  const [lo0, la0, lo1, la1] = E.bbox, p = [];
+  const X = (lo) => ((lo - lo0) / (lo1 - lo0) - 0.5) * SX, Z = (la) => (0.5 - (la - la0) / (la1 - la0)) * SZ;
+  const linea = (cs) => { for (let i = 0; i < cs.length - 1; i++) p.push(X(cs[i][0]), 0.08, Z(cs[i][1]), X(cs[i + 1][0]), 0.08, Z(cs[i + 1][1])); };
+  const geo = (g) => {
+    if (!g) return; const t = g.type, c = g.coordinates;
+    if (t === 'LineString') linea(c); else if (t === 'MultiLineString' || t === 'Polygon') c.forEach(linea);
+    else if (t === 'MultiPolygon') c.forEach((pl) => pl.forEach(linea)); else if (t === 'GeometryCollection') g.geometries.forEach(geo);
+  };
+  (limites.features || [limites]).forEach((f) => geo(f.geometry || f));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffe08a }));
+}
+
+// ---------------------------------------------------------------- tocar una nube
+const rc = new THREE.Raycaster();
+function tocar(x, y) {
+  const info = $('#info'); if (!mallaTopes) { info.style.display = 'none'; return; }
+  rc.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), cam);
+  const hit = rc.intersectObject(mallaTopes)[0];
+  if (!hit) { info.style.display = 'none'; return; }
+  const { w, h, T, H } = E.datos.ir, u = hit.point.x / SX + 0.5, v = hit.point.z / SZ + 0.5;
+  const k = Math.min(h - 1, Math.max(0, Math.round(v * (h - 1)))) * w + Math.min(w - 1, Math.max(0, Math.round(u * (w - 1))));
+  if (H[k] < 2.2) { info.style.display = 'none'; return; }
+  const [lo0, la0, lo1, la1] = E.bbox;
+  info.innerHTML = `<b>${(T[k] - 273.15).toFixed(0)} °C</b> · tope ≈ <b>${H[k].toFixed(1)} km</b><br><span style="color:var(--muted)">${(la1 - v * (la1 - la0)).toFixed(2)}°N, ${Math.abs(lo0 + u * (lo1 - lo0)).toFixed(2)}°O</span>`;
+  info.style.display = 'block';
+}
+
+// ---------------------------------------------------------------- carga de datos
+const cargarImg = (url) => new Promise((ok, mal) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => mal(new Error(url)); im.src = url; });
+async function primera(urls) { for (const u of [].concat(urls)) { try { return await cargarImg(u); } catch { /* siguiente */ } } return null; }
+
+function clasificar(u) {
+  const s = decodeURIComponent(u).toLowerCase().replace(/\?.*$/, '');
+  const banda = (n) => new RegExp(`(?:^|[^a-z])(?:c|b|ch|band|banda|canal)[-_]?0?${n}(?![0-9])|m[0-9]c0?${n}(?![0-9])`).test(s);
+  if (banda(8) || /wv_?8|vapor_?(alto|sup)/.test(s)) return 'wv8';
+  if (banda(9) || /wv_?9|vapor_?(medio|mid)/.test(s)) return 'wv9';
+  if (banda(10) || /wv_?10|vapor_?(bajo|low)/.test(s)) return 'wv10';
+  if (banda(13) || banda(14) || /infrarrojo|clean_?ir|(?:^|[^a-z])ir(?:[^a-z]|$)/.test(s)) return 'ir';
+  if (banda(2) || /visible|(?:^|[^a-z])vis(?:[^a-z]|$)/.test(s)) return 'vis';
+  if (/vapor|(?:^|[^a-z])wv(?:[^a-z]|$)|water/.test(s)) return 'wv';
+  return null;
+}
+function sello(u) {
+  const s = u.split('/').pop();
+  let m = s.match(/s(20\d\d)(\d{3})(\d\d)(\d\d)/);                    // nombre GOES: sAAAADDDHHMM
+  if (m) { const f = new Date(Date.UTC(+m[1], 0, +m[2], +m[3], +m[4])); return f.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
+  m = u.match(/(20\d\d)[-_/]?(\d\d)[-_/]?(\d\d)[T_\- /]?(\d\d)[:h_\-]?(\d\d)/);
+  return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]} UTC` : '';
+}
+function buscar(o, re, ok, prof = 0) {
+  if (!o || typeof o !== 'object' || prof > 6) return null;
+  for (const [k, v] of Object.entries(o)) if (re.test(k) && ok(v)) return v;
+  for (const v of Object.values(o)) { const r = buscar(v, re, ok, prof + 1); if (r) return r; }
+  return null;
+}
+async function cargarJSON(url) {
+  aviso('Leyendo JSON del visor…');
+  const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error('JSON ' + r.status);
+  const j = await r.json(), base = new URL(url, location.href);
+  const bb = buscar(j, /^(bbox|extent|extension|bounds|limites?)$/i, (v) => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite));
+  if (bb) E.bbox = bb;
+  const cal = buscar(j, /^calib/i, (v) => v && typeof v === 'object'); if (cal?.ir) Object.assign(E.cal.ir, cal.ir);
+  const pal = buscar(j, /^(paleta|palette|colormap|cmap)/i, (v) => Array.isArray(v) && Array.isArray(v[0]));
+  if (pal && !cal?.ir) Object.assign(E.cal.ir, { modo: 'paleta', paleta: pal });
+  const urls = []; (function rec(o) { if (typeof o === 'string') { if (/\.(webp|png|jpe?g)(\?|$)/i.test(o)) urls.push(o); } else if (o && typeof o === 'object') Object.values(o).forEach(rec); })(j);
+  const F = new Map();
+  for (const u of urls) {
+    const abs = new URL(u, base).href, t = clasificar(abs); if (!t) continue;
+    const s = sello(abs); if (!F.has(s)) F.set(s, { t: s, src: {} }); const f = F.get(s); f.src[t] ||= abs;
+  }
+  // Si un canal solo aparece sin fecha, se usa en todos los cuadros
+  const fijos = F.get('')?.src || {}; F.delete('');
+  let frames = [...F.values()].sort((a, b) => a.t.localeCompare(b.t));
+  if (!frames.length) frames = [{ t: '', src: {} }];
+  frames.forEach((f) => { for (const k in fijos) f.src[k] ||= fijos[k]; });
+  frames = frames.filter((f) => Object.keys(f.src).length).slice(-24);
+  if (!frames.length) throw new Error('el JSON no trae imágenes reconocibles');
+  return frames;
+}
+
+async function mostrarCuadro(i) {
+  E.idx = i; const f = E.frames[i]; aviso('Cargando imágenes…');
+  const imgs = {};
+  await Promise.all(Object.entries(f.src).map(async ([k, u]) => { const im = u instanceof HTMLElement ? u : await primera(u); if (im) imgs[k] = im; }));
+  if (!Object.keys(imgs).length) throw new Error('no se pudo cargar ninguna imagen');
+  E.imgs = imgs;
+  try { procesar(); }
+  catch (e) { if (e.name === 'SecurityError') throw new Error('el servidor no permite leer los píxeles (CORS)'); throw e; }
+  construir(); panelCapas();
+  $('#lT').textContent = f.t || ''; $('#sub').textContent = (f.t ? f.t + ' · ' : '') + 'Capas: ' + Object.keys(imgs).map((k) => ({ ir: 'IR', vis: 'Visible', wv: 'Vapor', wv8: 'B08', wv9: 'B09', wv10: 'B10' })[k]).join(', ');
+  $('#fuentes').textContent = 'Fuentes: ' + Object.values(f.src).map((u) => typeof u === 'string' ? u : Array.isArray(u) ? u[0] : '(archivo local)').join(' · ');
+  aviso('');
+}
+
+async function iniciar() {
+  try {
+    if (Q.has('demo')) return demo();
+    if (Q.get('limites')) { try { limites = await (await fetch(Q.get('limites'))).json(); } catch { /* opcional */ } }
+    if (Q.get('json')) { $('#tJson').value = Q.get('json'); E.frames = await cargarJSON(Q.get('json')); }
+    else if (['ir', 'wv', 'vis', 'wv8', 'wv9', 'wv10'].some((k) => Q.get(k))) {
+      const src = {}; for (const k of ['ir', 'wv', 'vis', 'wv8', 'wv9', 'wv10']) if (Q.get(k)) src[k] = Q.get(k); E.frames = [{ t: sello(Object.values(src)[0]), src }];
+    } else E.frames = [{ t: '', src: { ir: defecto('ir'), wv: defecto('wv'), vis: defecto('vis') } }];
+    prepararTiempo(); await mostrarCuadro(E.frames.length - 1);
+  } catch (e) {
+    console.warn(e); await demo(); aviso(`No se pudieron leer las imágenes (${e.message}). Se muestra un ejemplo sintético.`);
+  }
+}
+
+// ---------------------------------------------------------------- demo sintética (sin red)
+async function demo() {
+  const w = 640, h = 520, mk = (f) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), im = g.createImageData(w, h); f(im.data); g.putImageData(im, 0, 0); return cv; };
+  const celdas = [[0.3, 0.55, 0.07, 1], [0.62, 0.35, 0.1, 0.9], [0.72, 0.72, 0.05, 0.75], [0.45, 0.3, 0.04, 0.6], [0.18, 0.25, 0.05, 0.5]];
+  const T = new Float32Array(w * h), ruido = (x, y) => Math.sin(x * 37) * Math.cos(y * 29) * 0.5 + Math.sin(x * 91 + y * 53) * 0.25;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = i / w, y = j / h; let c = 0;
+    for (const [cx, cy, r, a] of celdas) { const d = Math.hypot((x - cx) * 1.1, y - cy); c = Math.max(c, a * Math.exp(-((d / r) ** 2)) + a * 0.35 * Math.exp(-((d / (r * 3)) ** 2))); }
+    T[j * w + i] = 298 - c * 112 - Math.max(0, ruido(x, y)) * 6;
+  }
+  const ir = mk((d) => { for (let k = 0; k < w * h; k++) { const v = Math.max(0, Math.min(255, (313 - T[k]) / 130 * 255)); d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = v; d[k * 4 + 3] = 255; } });
+  const vis = mk((d) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = j * w + i, x = i / w, y = j / h; const baja = Math.exp(-(((x - 0.15) / 0.12) ** 2 + ((y - 0.8) / 0.1) ** 2)) * (0.8 + 0.2 * ruido(x * 3, y * 3)); const v = 40 + 200 * Math.min(1, Math.max(baja, (298 - T[k]) / 70)); d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = v; d[k * 4 + 3] = 255; } });
+  const banda = (alto) => mk((d) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = j * w + i, x = i / w, y = j / h; const v = 255 * Math.min(1, Math.max(0, 0.45 + 0.35 * Math.sin(x * 6 + y * 3 + alto) - (alto * 0.08)) * 0.8 + Math.max(0, (260 - T[k]) / 60)); d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = v; d[k * 4 + 3] = 255; } });
+  E.cal.ir = { modo: 'gris', tmin: 183, tmax: 313 };
+  E.frames = [{ t: 'Ejemplo sintético', src: { ir: [ir], vis: [vis], wv8: [banda(2)], wv9: [banda(1)], wv10: [banda(0)] } }];
+  // los lienzos se usan como imágenes
+  for (const k in E.frames[0].src) E.frames[0].src[k] = E.frames[0].src[k][0];
+  prepararTiempo(); await mostrarCuadro(0);
+}
+
+// ---------------------------------------------------------------- panel
+function panelCapas() {
+  const D = E.datos, cont = $('#capas'); cont.innerHTML = '';
+  $('#mVapor3').hidden = !(D.wv8 || D.wv9 || D.wv10);
+  if (E.modo === 'vapor3' && $('#mVapor3').hidden) E.modo = '3capas';
+  document.querySelectorAll('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.modo === E.modo));
+  const lista = E.modo === 'vapor3' ? ['wv8', 'wv9', 'wv10', 'suelo'] : E.modo === 'topes' ? ['tops', 'suelo'] : ['wv', 'tops', 'vis', 'suelo'];
+  const hay = { vis: D.vis, tops: D.ir, wv: D.wv || D.wv8 || D.wv9 || D.wv10, wv8: D.wv8, wv9: D.wv9, wv10: D.wv10, suelo: D.suelo };
+  const sub = { vis: '~2 km · brillante en visible y cálida en IR', tops: 'altura según temperatura de brillo', wv: '~8 km · claro = húmedo', wv8: '~9.5 km', wv9: '~6.5 km', wv10: '~4.5 km', suelo: 'mapa del producto (fronteras)' };
+  for (const k of lista) {
+    if (!hay[k]) continue; const c = E.capas[k];
+    const fila = document.createElement('div'); fila.className = 'capa';
+    fila.innerHTML = `<input type="checkbox" ${c.on ? 'checked' : ''}><div>${NOMBRE[k]}<small>${sub[k]}</small></div>` + (k === 'tops' ? '<span></span>' : `<input type="range" min="0" max="1" step="0.05" value="${c.op}">`);
+    fila.querySelector('[type=checkbox]').onchange = (e) => { c.on = e.target.checked; construir(); };
+    const r = fila.querySelector('[type=range]'); if (r) r.oninput = (e) => { c.op = +e.target.value; construir(); };
+    cont.appendChild(fila);
+  }
+}
+function prepararTiempo() {
+  const n = E.frames.length; $('#tiempo').style.display = n > 1 ? 'flex' : 'none';
+  $('#rT').max = n - 1; $('#rT').value = n - 1;
+}
+let reproduciendo = null;
+$('#rT').oninput = (e) => mostrarCuadro(+e.target.value).catch((x) => aviso(x.message));
+$('#bPlay').onclick = () => {
+  if (reproduciendo) { clearTimeout(reproduciendo); reproduciendo = null; $('#bPlay').textContent = '▶'; return; }
+  $('#bPlay').textContent = '❚❚';
+  const paso = async () => { const i = (E.idx + 1) % E.frames.length; $('#rT').value = i; await mostrarCuadro(i).catch(() => {}); if (reproduciendo) reproduciendo = setTimeout(paso, 700); };
+  reproduciendo = setTimeout(paso, 10);
+};
+$('#bPanel').onclick = () => { const p = $('#panel'); p.classList.toggle('cerrado'); $('#bPanel').setAttribute('aria-expanded', !p.classList.contains('cerrado')); };
+document.querySelectorAll('[data-modo]').forEach((b) => b.onclick = () => { E.modo = b.dataset.modo; panelCapas(); construir(); });
+$('#sColor').onchange = (e) => { E.color = e.target.value; construir(); };
+$('#rExag').oninput = (e) => { E.exag = +e.target.value; $('#oExag').textContent = '×' + E.exag; construir(); };
+const reprocesar = () => { try { procesar(); construir(); } catch (e) { aviso(e.message); } };
+const enlazar = (id, fn, fmt = (v) => v) => { const r = $(id), o = r.nextElementSibling; const pon = () => { if (o) o.textContent = fmt(+r.value); }; pon(); r.oninput = () => { pon(); fn(+r.value); }; r.onchange = reprocesar; };
+enlazar('#rTmin', (v) => { E.cal.ir.tmin = v; }, (v) => (v - 273.15).toFixed(0) + '°');
+enlazar('#rTmax', (v) => { E.cal.ir.tmax = v; }, (v) => (v - 273.15).toFixed(0) + '°');
+enlazar('#rTsup', (v) => { E.tsup = v; }, (v) => (v - 273.15).toFixed(0) + '°');
+['#rX0', '#rY0', '#rX1', '#rY1'].forEach((id, i) => { $(id).value = E.recorte[i]; enlazar(id, (v) => { E.recorte[i] = v; }, (v) => Math.round(v * 100) + '%'); });
+$('#sModo').onchange = (e) => { E.cal.ir.modo = e.target.value; reprocesar(); };
+$('#bJson').onclick = async () => { try { E.frames = await cargarJSON($('#tJson').value.trim()); prepararTiempo(); await mostrarCuadro(E.frames.length - 1); } catch (e) { aviso('JSON: ' + e.message); } };
+$('#bDemo').onclick = () => demo();
+$('#bDef').onclick = async () => { E.frames = [{ t: '', src: { ir: defecto('ir'), wv: defecto('wv'), vis: defecto('vis') } }]; prepararTiempo(); try { await mostrarCuadro(0); } catch (e) { aviso(e.message); } };
+document.querySelectorAll('.archivos input').forEach((inp) => inp.onchange = async () => {
+  const f = inp.files[0]; if (!f) return;
+  const im = await cargarImg(URL.createObjectURL(f));
+  if (!E.frames.length || E.frames.length > 1) E.frames = [{ t: '', src: {} }];
+  E.frames[0].src[inp.dataset.tipo] = im; E.idx = 0; prepararTiempo();
+  try { await mostrarCuadro(0); } catch (e) { aviso(e.message); }
+});
+
+// ---------------------------------------------------------------- bucle
+camara();
+ren.setAnimationLoop(() => { if (orb.giro && !ptr.size) orb.th += 0.0025; camara(); ren.render(escena, cam); });
+iniciar();
+</script>
+</body>
+</html>
