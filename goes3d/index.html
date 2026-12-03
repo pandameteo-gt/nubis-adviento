@@ -12,9 +12,10 @@
     /meteorologia/GOES/goes/frames/<id>/metadata.json       proyección (GOES-R fixed grid) y bandas {label, scale, palette, image}
     /meteorologia/GOES/goes/frames/<id>/C13.webp …          disco completo por canal
   Cada píxel se ubica con la proyección del satélite y su color se convierte en valor con la paleta y escala de la banda.
+  IR y vapor se dibujan con los colores originales del visor (el valor decodificado solo da la altura y la transparencia).
 
   Tres capas:
-    1. Nubes bajas  -> C02 visible (brillante en visible pero cálida en IR), plano a ~2 km.
+    1. Nubes bajas  -> C02 visible (brillante en visible pero cálida en IR), capa de 0.4 a 2.4 km (grosor ajustable, 2 km por defecto).
     2. Topes        -> C13 IR. Temperatura de brillo -> altura:  h = (T superficie - T) / 6.5 °C por km (máx. 18 km).
     3. Vapor        -> C08 (~9.5 km). Modo "Vapor 3 niveles": C10 (~4.5 km), C09 (~6.5 km), C08 (~9.5 km).
 
@@ -66,7 +67,7 @@
 </header>
 <div id="estado">Cargando…</div>
 <div id="info"></div>
-<div id="leyenda"><canvas id="barra" width="12" height="150"></canvas><div class="t"><span>18 km</span><span>12</span><span>6</span><span>0</span></div></div>
+<div id="leyenda"><canvas id="barra" width="12" height="150"></canvas><div class="t" id="leyT"><span>18 km</span><span>12</span><span>6</span><span>0</span></div></div>
 
 <div id="panel" class="cerrado">
   <div class="asa"><button class="chip" id="bPanel" aria-expanded="false">☰ Capas</button>
@@ -82,7 +83,8 @@
   <div id="capas"></div>
 
   <label class="d">Área<select id="sArea"><option value="gt">Guatemala</option><option value="gt2">Guatemala y vecinos</option><option value="ca">Centroamérica</option></select><span></span></label>
-  <label class="d">Color de topes<select id="sColor"><option value="altura">Altura (km)</option><option value="ir">Infrarrojo (gris)</option><option value="vis">Visible (de día)</option></select><span></span></label>
+  <label class="d">Grosor nubes bajas<input type="range" id="rGrosor" min="0.2" max="4" step="0.2" value="2"><output id="oGrosor">2 km</output></label>
+  <label class="d">Color de topes<select id="sColor"><option value="original">Colores del visor</option><option value="altura">Altura (km)</option><option value="ir">Infrarrojo (gris)</option><option value="vis">Visible (de día)</option></select><span></span></label>
   <label class="d">Exageración vertical<input type="range" id="rExag" min="1" max="40" step="1" value="12"><output id="oExag">×12</output></label>
   <details><summary>Ajustes</summary>
     <label class="d">T superficie<input type="range" id="rTsup" min="285" max="305" value="300"><output></output></label>
@@ -112,13 +114,13 @@ const BANDA = { ir: 'C13', vis: 'C02', wv8: 'C08', wv9: 'C09', wv10: 'C10' };
 const RANGO_WV = { wv8: [248, 218], wv9: [258, 228], wv10: [265, 235] };
 const NOMBRE = { vis: 'Nubes bajas (C02 visible)', tops: 'Topes de nube (C13 IR)', wv: 'Vapor alto (C08)',
   wv10: 'Vapor C10 · ~600 hPa', wv9: 'Vapor C09 · ~450 hPa', wv8: 'Vapor C08 · ~350 hPa', suelo: 'Infrarrojo en el suelo' };
-const SUB = { vis: '~2 km · brillante en visible y cálida en IR', tops: 'altura según temperatura de brillo', wv: '~9.5 km · claro = húmedo',
-  wv8: '~9.5 km', wv9: '~6.5 km', wv10: '~4.5 km', suelo: 'imagen C13 en gris, con fronteras' };
+const SUB = { vis: 'capa de nubes bajas: brillante en visible y cálida en IR', tops: 'altura según temperatura de brillo', wv: '~9.5 km · colores del visor; lo seco, transparente',
+  wv8: '~9.5 km', wv9: '~6.5 km', wv10: '~4.5 km', suelo: 'imagen C13 con fronteras' };
 
 const E = {
   bbox: Q.get('bbox') ? Q.get('bbox').split(',').map(Number) : AREAS[Q.get('area')] || AREAS.gt,
   frames: [], idx: 0, M: {}, datos: null, demo: false,
-  exag: 12, tsup: 300, res: 340, color: 'altura', modo: '3capas',
+  exag: 12, tsup: 300, res: 340, color: 'original', modo: '3capas', grosor: 2, baseBaja: 0.4,
   capas: { vis: { on: true, op: 0.85 }, tops: { on: true, op: 1 }, wv: { on: true, op: 0.5 },
            wv10: { on: true, op: 0.5 }, wv9: { on: true, op: 0.45 }, wv8: { on: true, op: 0.45 }, suelo: { on: true, op: 0.5 } }
 };
@@ -200,10 +202,21 @@ const colAlt = (() => {
   }
   return (h) => lut[Math.max(0, Math.min(180, Math.round(h * 10)))];
 })();
-(function barra() {
-  const g = $('#barra').getContext('2d');
+let paletaIR = null;           // {palette, scale} de la banda C13 del visor
+function leyenda() {
+  const g = $('#barra').getContext('2d'), t = $('#leyT');
+  if (E.color === 'original' && paletaIR) {
+    const grd = g.createLinearGradient(0, 0, 0, 150), P = paletaIR.palette, [v0, v1] = paletaIR.scale;
+    P.forEach((c, i) => grd.addColorStop(i / (P.length - 1), c));            // arriba = valor mínimo (más frío)
+    g.fillStyle = grd; g.fillRect(0, 0, 12, 150);
+    t.innerHTML = [v0, v0 + (v1 - v0) / 3, v0 + 2 * (v1 - v0) / 3, v1].map((v, i) => `<span>${Math.round(v)}${i ? '' : ' °C'}</span>`).join('');
+    return;
+  }
   for (let y = 0; y < 150; y++) { const c = colAlt(18 * (1 - y / 149)).clone().convertLinearToSRGB(); g.fillStyle = '#' + c.getHexString(); g.fillRect(0, y, 12, 1); }
-})();
+  t.innerHTML = '<span>18 km</span><span>12</span><span>6</span><span>0</span>';
+}
+leyenda();
+const LIN = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const suave = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // ---------------------------------------------------------------- lectura de los WebP del visor
@@ -249,15 +262,16 @@ function muestrear(meta, banda, img, ancho) {
   c1 = Math.min(W, Math.ceil(c1) + 2); f1 = Math.min(Hh, Math.ceil(f1) + 2);
   const cw = c1 - c0, ch = f1 - f0, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
   const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, c0, f0, cw, ch, 0, 0, cw, ch);
-  const d = g.getImageData(0, 0, cw, ch).data, dec = decodificador(banda), val = new Float32Array(w * h).fill(NaN);
+  const d = g.getImageData(0, 0, cw, ch).data, dec = decodificador(banda), val = new Float32Array(w * h).fill(NaN), rgb = new Uint8ClampedArray(w * h * 3);
   const celsius = !/reflect/i.test(banda.unit || '') && banda.scale[1] < 150;
   for (let k = 0; k < w * h; k++) {
     const ci = Math.floor(col[k]) - c0, fi = Math.floor(fil[k]) - f0;
     if (ci < 0 || fi < 0 || ci >= cw || fi >= ch) continue;
     const q = (fi * cw + ci) * 4; if (d[q + 3] < 128) continue;
     val[k] = dec(d[q], d[q + 1], d[q + 2]) + (celsius ? 273.15 : 0);
+    rgb[k * 3] = d[q]; rgb[k * 3 + 1] = d[q + 1]; rgb[k * 3 + 2] = d[q + 2];
   }
-  return { w, h, val, tipo: /reflect/i.test(banda.unit || '') ? 'R' : 'T' };
+  return { w, h, val, rgb, tipo: /reflect/i.test(banda.unit || '') ? 'R' : 'T', banda };
 }
 
 // ---------------------------------------------------------------- datos -> texturas y alturas
@@ -284,8 +298,14 @@ function procesar() {
   if (M.ir) {
     const { w, h } = M.ir, T = suavizar(M.ir.val, w, h), H = new Float32Array(w * h);
     for (let k = 0; k < w * h; k++) H[k] = Number.isNaN(T[k]) ? 0 : Math.max(0, Math.min(18, (E.tsup - T[k]) / 6.5));
-    out.ir = { w, h, T, H };
-    out.suelo = textura(lienzoDe(w, h, (k, d, q) => { const g = Number.isNaN(T[k]) ? 0 : 255 * Math.max(0, Math.min(1, (310 - T[k]) / 120)); d[q] = d[q + 1] = d[q + 2] = g; d[q + 3] = 255; }));
+    const rgb = M.ir.rgb || null;
+    out.ir = { w, h, T, H, rgb };
+    paletaIR = M.ir.banda ? { palette: M.ir.banda.palette, scale: M.ir.banda.scale } : null;
+    out.suelo = textura(lienzoDe(w, h, (k, d, q) => {
+      if (rgb) { d[q] = rgb[k * 3]; d[q + 1] = rgb[k * 3 + 1]; d[q + 2] = rgb[k * 3 + 2]; }
+      else { const g = Number.isNaN(T[k]) ? 0 : 255 * Math.max(0, Math.min(1, (310 - T[k]) / 120)); d[q] = d[q + 1] = d[q + 2] = g; }
+      d[q + 3] = 255;
+    }));
   }
   const altIR = (u, v) => { if (!out.ir) return 0; const { w, h, H } = out.ir; return H[Math.min(h - 1, Math.floor(v * h)) * w + Math.min(w - 1, Math.floor(u * w))]; };
   if (M.vis) {
@@ -299,10 +319,11 @@ function procesar() {
   }
   for (const k of ['wv8', 'wv9', 'wv10']) {
     if (!M[k]) continue;
-    const { w, h, val, tipo } = M[k], [tc, tf] = RANGO_WV[k];
+    const { w, h, val, tipo, rgb } = M[k], [tc, tf] = RANGO_WV[k];
     out[k] = textura(lienzoDe(w, h, (i, d, q) => {
       const m = Number.isNaN(val[i]) ? 0 : tipo === 'M' ? val[i] : suave(tc - val[i], 0, tc - tf);
-      d[q] = 120 + 110 * m; d[q + 1] = 170 + 75 * m; d[q + 2] = 255; d[q + 3] = 235 * m;
+      if (rgb) { d[q] = rgb[i * 3]; d[q + 1] = rgb[i * 3 + 1]; d[q + 2] = rgb[i * 3 + 2]; d[q + 3] = 40 + 215 * m; }   // colores del visor; lo seco casi transparente
+      else { d[q] = 120 + 110 * m; d[q + 1] = 170 + 75 * m; d[q + 2] = 255; d[q + 3] = 235 * m; }
     }));
   }
   out.wv = out.wv8 || out.wv9 || out.wv10;
@@ -341,7 +362,8 @@ function construir() {
       pos[k * 3] = (u - 0.5) * SX; pos[k * 3 + 1] = H[k] * esc; pos[k * 3 + 2] = (v - 0.5) * SZ;
       uv[k * 2] = u; uv[k * 2 + 1] = 1 - v;
       let c;
-      if (E.color === 'altura' || (E.color === 'vis' && !D.visCrudo)) c = colAlt(H[k]);
+      if (E.color === 'original' && D.ir.rgb) c = { r: LIN[D.ir.rgb[k * 3]], g: LIN[D.ir.rgb[k * 3 + 1]], b: LIN[D.ir.rgb[k * 3 + 2]] };
+      else if (E.color === 'altura' || E.color === 'original' || (E.color === 'vis' && !D.visCrudo)) c = colAlt(H[k]);
       else if (E.color === 'ir') { const g = Math.max(0.08, Math.min(1, (300 - T[k]) / 110)); c = { r: g, g, b: g }; }
       else c = { r: 1, g: 1, b: 1 };
       col[k * 4] = c.r; col[k * 4 + 1] = c.g; col[k * 4 + 2] = c.b; col[k * 4 + 3] = suave(H[k], 2.2, 3.2);
@@ -359,7 +381,10 @@ function construir() {
     m.rotation.x = -Math.PI / 2; m.position.y = km * esc; m.renderOrder = orden; grupo.add(m);
   };
   if (E.modo === '3capas') {
-    if (D.vis && C.vis.on) plano(D.vis, ALT.vis, C.vis.op, 1);
+    if (D.vis && C.vis.on) {          // nubes bajas como volumen: láminas entre la base y base + grosor
+      const n = Math.max(1, Math.round(E.grosor / 0.2)), a = 1 - (1 - C.vis.op) ** (1 / n);
+      for (let i = 0; i < n; i++) plano(D.vis, E.baseBaja + (n === 1 ? E.grosor : E.grosor * i / (n - 1)), a, 1);
+    }
     if (D.wv && C.wv.on) plano(D.wv, ALT.wv, C.wv.op, 5);
   }
   if (E.modo === 'vapor3') ['wv10', 'wv9', 'wv8'].forEach((k, i) => { if (D[k] && C[k].on) plano(D[k], ALT[k], C[k].op, 2 + i); });
@@ -459,7 +484,7 @@ async function mostrarCuadro(i) {
   if (mio !== turno) return;
   if (cors) throw new Error('el servidor no permite leer los píxeles desde este sitio (CORS)');
   if (!Object.keys(M).length) throw new Error('no se pudo leer ningún canal');
-  E.M = M; procesar(); construir(); panelCapas();
+  E.M = M; procesar(); construir(); panelCapas(); leyenda();
   $('#sub').textContent = `${fecha(f.time)} · GOES-19 · ${Object.keys(M).map((k) => BANDA[k]).join(' ')}`;
   aviso(faltan.length ? 'Sin datos de: ' + faltan.join(', ') : '');
   precargar(i + 1);
@@ -498,7 +523,7 @@ function demo() {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k2 = j * w + i; v[k2] = Math.min(tc + 10, Math.max(tf - 10, tc - (tc - tf) * (0.45 + 0.4 * Math.sin(i / w * 6 + j / h * 3 + f)) - Math.max(0, 260 - T[k2]) * 0.6)); }
     M[k] = { w, h, val: v, tipo: 'T' };
   }
-  E.M = M; procesar(); construir(); panelCapas();
+  E.M = M; paletaIR = null; procesar(); construir(); panelCapas(); leyenda();
   $('#sub').textContent = 'Ejemplo sintético'; $('#lT').textContent = 'ejemplo';
 }
 
@@ -529,7 +554,8 @@ $('#bPlay').onclick = () => {
 };
 $('#bPanel').onclick = () => { const p = $('#panel'); p.classList.toggle('cerrado'); $('#bPanel').setAttribute('aria-expanded', !p.classList.contains('cerrado')); };
 document.querySelectorAll('[data-modo]').forEach((b) => b.onclick = () => { E.modo = b.dataset.modo; recargar(); });
-$('#sColor').onchange = (e) => { E.color = e.target.value; if (E.color === 'vis' && !E.M.vis) recargar(); else construir(); };
+$('#sColor').onchange = (e) => { E.color = e.target.value; leyenda(); if (E.color === 'vis' && !E.M.vis) recargar(); else construir(); };
+$('#rGrosor').oninput = (e) => { E.grosor = +e.target.value; $('#oGrosor').textContent = E.grosor.toFixed(1).replace('.0', '') + ' km'; construir(); };
 $('#sArea').onchange = (e) => { E.bbox = AREAS[e.target.value]; Object.assign(orb, { th: -0.5, ph: 0.95, r: 150 }); orb.tgt.set(0, 6, 0); recargar(); };
 $('#sRes').onchange = (e) => { E.res = +e.target.value; recargar(); };
 $('#rExag').oninput = (e) => { E.exag = +e.target.value; $('#oExag').textContent = '×' + E.exag; construir(); };
