@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-PUBLICOS = ["index.html", "manifest.webmanifest", "css", "js", "assets/img", "assets/icons", "assets/audio"]
+PUBLICOS = ["index.html", "manifest.webmanifest", "css", "js", "assets/img", "assets/icons", "assets/audio", "goes3d"]
 
 
 def leer_config():
