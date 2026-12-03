@@ -70,6 +70,10 @@ def main():
                 is_mobile=movil, has_touch=movil, device_scale_factor=2 if movil else 1,
                 reduced_motion="reduce" if reducido else "no-preference",
             )
+            # Umami se sustituye por un falso local (las pruebas no usan red ni cuentan visitas)
+            ctx.route("https://cloud.umami.is/**", lambda r: r.fulfill(
+                content_type="text/javascript",
+                body="window.umami={track:function(e,d){(window.__eventos=window.__eventos||[]).push([e,d])}};"))
             pg = ctx.new_page()
             pg.clock.install(time=instante)
             pg.on("console", lambda m: errores_consola.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
@@ -141,6 +145,8 @@ def main():
         pg.screenshot(path=str(CAPTURAS / "escritorio-apertura.png"))
         pg.wait_for_selector("#modal[open]")
         pg.wait_for_timeout(1500)
+        ev = pg.evaluate("window.__eventos || []")
+        comprobar("Umami registra la apertura del día 5", any(e[0] == "abrir-sticker" and e[1]["dia"] == "05" for e in ev), str(ev))
         comprobar("Modal abierto con la frase del día 5", pg.inner_text("#modal-frase") == "Comparte tu conocimiento.")
         comprobar("URL actualizada con ?dia=05", "dia=05" in pg.url)
         pg.screenshot(path=str(CAPTURAS / "escritorio-modal.png"))
@@ -170,6 +176,9 @@ def main():
         comprobar("?dia=20 el 5 dic: casilla 20 sigue bloqueada", estados(pg)[19] == "bloqueada")
         pg.goto(base + "?dia=03")
         pg.wait_for_selector("#modal[open]")
+        pg.wait_for_timeout(300)
+        ev = pg.evaluate("window.__eventos || []")
+        comprobar("Umami marca el origen 'enlace' en ?dia=03", any(e[1].get("origen") == "enlace" and e[1]["dia"] == "03" for e in ev), str(ev))
         comprobar("?dia=03 el 5 dic: abre el día 3", "Abriga" in pg.inner_text("#modal-frase"))
         ctx.close()
 

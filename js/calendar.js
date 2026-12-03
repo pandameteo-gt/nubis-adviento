@@ -16,6 +16,11 @@ import { enlaceDia, enlaceWhatsApp, compartir, copiarEnlace, puedeCompartir, nom
 
 const $ = (id) => document.getElementById(id);
 
+/** Registra un evento anónimo en Umami, si está cargado (nunca rompe la página). */
+function registrar(evento, datos) {
+  try { if (window.umami && typeof window.umami.track === 'function') window.umami.track(evento, datos); } catch { /* sin estadísticas */ }
+}
+
 /** Escribe texto plano en `el`, mostrando en cursiva lo que va entre *asteriscos* (sin usar innerHTML). */
 function textoConCursiva(el, texto = '') {
   el.textContent = '';
@@ -299,7 +304,7 @@ function rellenarModal(n, t) {
   $('btn-siguiente').disabled = n >= CONFIG.totalDias || !estaDisponible(n + 1, t, CONFIG) || !porDia.has(n + 1);
 }
 
-async function abrirModal(n, { animar = false, boton = null } = {}) {
+async function abrirModal(n, { animar = false, boton = null, origen = 'calendario' } = {}) {
   const t = ahora();
   if (!estaDisponible(n, t, CONFIG)) { avisarBloqueado(n); return; }
   const d = porDia.get(n);
@@ -319,6 +324,7 @@ async function abrirModal(n, { animar = false, boton = null } = {}) {
   if (animar && n === CONFIG.totalDias) lluviaDorada();
 
   const nuevo = !abiertos.has(n);
+  registrar('abrir-sticker', { dia: n2(n), origen, primera_vez: nuevo });
   abiertos.add(n);
   guardarAbiertos();
   if (boton) limpiarCasilla(boton);
@@ -353,8 +359,10 @@ function navegar(delta) {
   void modal.offsetWidth;
   modal.classList.toggle('revelando', animar);
   actualizarURL(n);
+  registrar('abrir-sticker', { dia: n2(n), origen: 'navegacion', primera_vez: !abiertos.has(n) });
   if (!abiertos.has(n)) { abiertos.add(n); guardarAbiertos(); pintarCasilla(n, t, { recien: true }); actualizarProgreso(t); }
 }
+$('btn-whatsapp').addEventListener('click', () => registrar('whatsapp', { dia: n2(diaModal) }));
 $('btn-anterior').addEventListener('click', () => navegar(-1));
 $('btn-siguiente').addEventListener('click', () => navegar(1));
 modal.addEventListener('keydown', (e) => {
@@ -364,16 +372,19 @@ modal.addEventListener('keydown', (e) => {
 });
 
 $('btn-compartir').addEventListener('click', async () => {
+  registrar('compartir', { dia: n2(diaModal) });
   const d = porDia.get(diaModal);
   if (!d) return;
   const r = await compartir(d, d.imagen.png);
   if (r === 'error') aviso('No se pudo compartir. Prueba con «Copiar enlace».');
 });
 $('btn-copiar').addEventListener('click', async () => {
+  registrar('copiar-enlace', { dia: n2(diaModal) });
   const ok = await copiarEnlace(diaModal);
   aviso(ok ? 'Enlace copiado. ¡Compártelo con quien quieras!' : `Copia este enlace: ${enlaceDia(diaModal)}`);
 });
 $('btn-descargar').addEventListener('click', (e) => {
+  registrar('descargar', { dia: n2(diaModal) });
   const d = porDia.get(diaModal);
   if (d && descargarConApp(diaModal, d.imagen.png)) e.preventDefault();
 });
@@ -471,7 +482,7 @@ async function iniciar() {
     const b = casillas.get(pedido);
     if (estaDisponible(pedido, ahora(), CONFIG)) {
       b.scrollIntoView({ block: 'center', behavior: 'instant' });
-      await abrirModal(pedido, { animar: !abiertos.has(pedido), boton: b });
+      await abrirModal(pedido, { animar: !abiertos.has(pedido), boton: b, origen: 'enlace' });
     } else {
       actualizarURL(null);
       b.scrollIntoView({ block: 'center', behavior: 'instant' });
